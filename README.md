@@ -12,7 +12,7 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 
 | 펼치기 모드 | 간략히 모드 |
 |---|---|
-| ![펼치기 모드 — 한도 구간별 퍼센트·초기화 시간·그래프 표시](docs/widget-expanded.png) | ![간략히 모드 — 에이전트별 대표 사용률만 표시](docs/widget-compact.png) |
+| ![펼치기 모드 — 한도 구간별 퍼센트·초기화 시간·그래프 표시](docs/widget-expanded.png) | ![간략히 모드 — 에이전트별 대표 사용률·갱신 시각 표시](docs/widget-compact.png) |
 
 ## 목차
 
@@ -21,7 +21,6 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 - [설치 경로 설정](#설치-경로-설정)
 - [다운로드](#다운로드)
 - [설치 및 실행](#설치-및-실행)
-- [브라우저 확장 프로그램 설치](#브라우저-확장-프로그램-설치)
 - [소스에서 빌드](#소스에서-빌드)
 - [배포 파일 만들기](#배포-파일-만들기)
 - [프로젝트 구조](#프로젝트-구조)
@@ -38,12 +37,13 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 | **Claude** | 5시간·주간 한도 | 로그인된 Claude Code, Windows Claude Desktop 사용량 화면 또는 브라우저 확장 |
 | **Codex** | 계정 한도와 초기화 시각 | Codex App Server, 조회 실패 시 로컬 세션 로그(`~/.codex/sessions`) |
 | **Antigravity** | 모델 그룹별 한도와 초기화 시각 | 데스크톱 앱과 로그인을 공유하는 Antigravity CLI(`agy` 1.5.22 이상) |
-| **Cursor** | 월간 플랜 사용률, 결제 주기 종료 시각 | 브라우저 확장 (로그인된 세션) |
+| **Cursor** | 월간 플랜 사용률, 결제 주기 종료 시각 | [로그인된 브라우저 확장](#cursor-브라우저-연결) |
 | **Copilot** | 월간 프리미엄 요청 사용률 | 로컬 로그인 토큰 (`github-copilot`) |
 
-- 사용량이 조회된 에이전트가 위젯에 표시됩니다.
+- 사용량이 조회된 에이전트가 위젯에 표시됩니다. 두 모드 모두 카드에 표시된 사용량의 마지막 갱신 시각을 보여줍니다.
+- 타이틀 바의 **새로고침**을 누르면 사용량을 다시 조회합니다. 연결된 브라우저 확장(0.5.4 이상)에도 조회를 요청합니다.
 - 타이틀 바의 **간략히 / 펼치기** 버튼으로 표시 방식을 전환할 수 있고, 선택한 모드는 다음 실행에도 유지됩니다.
-  - **간략히**: 에이전트별 대표 사용률(여러 한도 중 가장 높은 값)만 한 줄로 표시
+  - **간략히**: 에이전트별 대표 사용률(여러 한도 중 가장 높은 값)을 한 줄로 표시
   - **펼치기**: 한도 구간별 퍼센트·초기화 시간·그래프까지 표시
 - 트레이 아이콘(맥에서는 메뉴 막대 아이콘) 메뉴에서 에이전트별 요약 확인, 간략히↔펼치기 전환, 위젯 보이기/숨기기가 가능합니다.
 - 위젯은 한 번에 하나만 실행됩니다. 이미 실행 중일 때 다시 실행하면 기존 창이 앞으로 나옵니다.
@@ -62,6 +62,7 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 위젯 상단이나 트레이 메뉴의 **설정**에서 에이전트별 경로를 확인할 수 있습니다. 위젯은 `PATH`와 기본 설치 위치를 검색합니다. 찾은 항목은 **자동 감지**로 표시하고 우선 사용합니다.
 
 자동 검색에 실패한 항목은 설치 폴더나 실행 파일을 직접 지정할 수 있습니다. 입력을 지우고 저장하면 지정한 경로가 해제됩니다. Codex·Antigravity·Claude Code에는 각 CLI가 보관한 로그인이 사용됩니다.
+
 ## 다운로드
 
 빌드된 배포 파일은 [Releases](../../releases) 페이지에서 내려받을 수 있습니다.
@@ -70,43 +71,27 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 - macOS (Apple Silicon, M1 이후): `AIUsageWidget-<버전>-arm64.dmg`
 - macOS (Intel): `AIUsageWidget-<버전>-intel.dmg`
 
-이 소스의 빌드 버전은 앱 **1.4.1**, 브라우저 확장 **0.5.3**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
+이 소스의 빌드 버전은 앱 **1.4.1**, 브라우저 확장 **0.5.4**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
 
 ## 설치 및 실행
 
+Codex·Antigravity·Claude의 로컬 조회는 설치된 에이전트의 기존 로그인을 사용합니다.
+
 ### Windows — 단일 EXE
 
-배포용 `AIUsageWidget-portable.exe` 하나로 실행합니다. 전용 Java 런타임과 브라우저 확장 프로그램 파일이 모두 포함되어 있어, 대상 PC에 Java를 설치하거나 추가 파일을 내려받을 필요가 없습니다.
+배포용 `AIUsageWidget-portable.exe`를 실행합니다. 설치에 필요한 Java 런타임은 실행 파일에 포함됩니다.
 
 처음 실행하면 `%LOCALAPPDATA%\AIUsageWidget`에 필요한 파일을 풀고 위젯을 실행하며, 바탕화면에 **AI Usage Widget** 바로가기를 만들어 줍니다. 이후에는 바로가기나 포터블 EXE 어느 쪽으로 실행해도 같은 위치의 파일을 재사용합니다.
 
 이전 버전에서 업데이트할 때는 위젯의 `×`로 종료한 뒤 새 포터블 EXE를 실행합니다. 런처는 버전이 바뀌면 설치 폴더의 앱을 갱신합니다.
 
-Cursor 또는 Claude의 브라우저 조회를 사용할 때는 [브라우저 확장 프로그램 설치](#브라우저-확장-프로그램-설치)를 참고하세요. 설치본의 확장 폴더는 `%LOCALAPPDATA%\AIUsageWidget\extension`입니다.
-
 ### macOS — DMG
 
-맥의 CPU에 맞는 DMG(Apple Silicon은 `-arm64`, Intel은 `-intel`)를 열어 앱을 설치합니다. Cursor 또는 Claude의 브라우저 조회를 사용하려면 `/Applications/AIUsageWidget.app/Contents/app/extension` 폴더를 확장 프로그램으로 등록합니다.
+맥의 CPU에 맞는 DMG(Apple Silicon은 `-arm64`, Intel은 `-intel`)를 열어 앱을 설치합니다.
 
 ### 소스에서 바로 실행
 
 JDK 17 이상이 설치되어 있다면 배포 파일 없이 바로 실행할 수 있습니다. [소스에서 빌드](#소스에서-빌드)를 참고하세요.
-
-## 브라우저 확장 프로그램 설치
-
-Cursor를 조회하거나 Claude의 브라우저 조회를 사용하려면 확장을 등록합니다.
-
-1. Chrome에서 `chrome://extensions`, Brave에서 `brave://extensions`를 엽니다.
-2. 우측 상단의 **개발자 모드**를 켭니다.
-3. **압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
-4. 확장 폴더를 선택합니다.
-   - 소스에서 실행: 이 프로젝트의 `extension` 폴더
-   - Windows EXE 설치: `%LOCALAPPDATA%\AIUsageWidget\extension`
-   - macOS DMG 설치: `/Applications/AIUsageWidget.app/Contents/app/extension`
-5. 기존 등록을 갱신하려면 **AI Usage Bridge** 카드의 **새로고침**을 누릅니다.
-6. 확장이 등록된 브라우저 프로필에서 조회할 서비스에 로그인합니다.
-
-확장 프로그램은 5분마다 사용량을 조회하며, 확장 아이콘을 눌러 **지금 갱신**할 수도 있습니다.
 
 ## 소스에서 빌드
 
@@ -227,13 +212,13 @@ token-usage-widget/
 - **Claude**는 Claude Code 로그인을 확인합니다. CLI 응답에 한도가 없으면 Windows Claude Desktop의 **설정 → 사용량** 화면을 열어 확인할 수 있습니다.
 - **Codex**는 Codex CLI에 ChatGPT 계정으로 로그인하면 App Server로 조회됩니다. 로컬 세션 기록은 대체 경로입니다.
 - **Antigravity**는 `agy usage --json`을 실행할 수 있는지 확인합니다. CLI 경로를 찾지 못하면 위젯의 **설정**에서 지정할 수 있습니다.
-- **Cursor**는 브라우저 확장이 켜져 있고 같은 브라우저 프로필에 로그인되어 있는지 확인합니다.
+- **Cursor**는 [브라우저 연결](#cursor-브라우저-연결)을 확인합니다.
 - **Copilot**: 로컬 토큰 파일이 있어야 합니다. VS Code만 사용하는 경우 토큰 파일이 없어 카드가 표시되지 않을 수 있고, 프리미엄 요청이 무제한인 요금제는 퍼센트를 계산할 수 없어 표시되지 않습니다.
 
 모든 에이전트가 조회되지 않으면 "조회 가능한 사용량이 아직 없습니다"가 표시됩니다. Windows에서는 `diagnose.ps1`로 Codex·Antigravity·Claude·Copilot 조회 상태를 확인할 수 있습니다.
 
 **Claude·Cursor 값에 `갱신 지연`이 표시돼요.**
-마지막 수신 후 7분 이상 지난 캐시값이라는 뜻입니다. 확장 프로그램 아이콘을 눌러 **지금 갱신**을 누르거나, 확장이 켜져 있는지 확인하세요.
+마지막 조회 후 7분 이상 지난 캐시값입니다. 위젯의 **새로고침**을 누르거나 브라우저에서 확장이 켜져 있는지 확인하세요.
 
 **확장 프로그램이 꺼져 있어요.**
 확장 파일이 새 버전으로 교체되면 확장이 1분 이내에 스스로 다시 로드하지만, Chrome이 확장을 **비활성화**해버린 경우(파일 교체를 손상으로 판단하는 경우 등)는 보안 정책상 자동 복구가 불가능합니다. `chrome://extensions`에서 직접 다시 켜야 합니다. 압축해제 확장의 근본적인 한계이며, 완전한 자동 업데이트가 필요하면 Chrome 웹 스토어 배포가 필요합니다.
@@ -243,6 +228,17 @@ App Server 조회가 실패하면 이 컴퓨터의 마지막 유효한 Codex 세
 
 **Windows에서 `AIUsageWidget.cfg ... No such file or directory` 오류가 나요.**
 `build\package-output\` 안의 내부 런처 EXE를 단독으로 실행한 경우입니다. 배포용 파일은 `dist\AIUsageWidget-portable.exe`이며, 이 파일을 사용하세요.
+
+### Cursor 브라우저 연결
+
+위젯에서 Cursor 사용량을 보려면 **AI Usage Bridge** 확장을 등록합니다. Claude의 로컬 조회로 한도가 표시되지 않을 때도 이 확장을 사용할 수 있습니다.
+
+1. Chrome에서 `chrome://extensions`, Brave에서 `brave://extensions`를 열고 **개발자 모드**를 켭니다.
+2. **압축해제된 확장 프로그램을 로드합니다**를 선택하고 실행 방법에 맞는 폴더를 지정합니다.
+   - Windows 설치본은 `%LOCALAPPDATA%\AIUsageWidget\extension`
+   - macOS 설치본은 `/Applications/AIUsageWidget.app/Contents/app/extension`
+   - 소스에서 실행하면 프로젝트의 `extension`
+3. 확장을 등록한 브라우저 프로필에서 조회할 서비스에 로그인합니다. 등록된 확장이 있다면 **AI Usage Bridge** 카드의 **새로고침**을 누릅니다.
 
 ## 동작상 주의점
 

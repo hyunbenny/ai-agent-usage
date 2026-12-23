@@ -4,10 +4,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.awt.Color;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class App {
     private static final Color CLAUDE = new Color(213, 129, 93);
@@ -40,29 +40,23 @@ public final class App {
         SignedInUsageReader signedIn = new SignedInUsageReader(AgentInstallations.forWidget());
         CodexUsageReader codexLogs = new CodexUsageReader();
         CopilotUsageReader copilotReader = new CopilotUsageReader();
-        AtomicReference<ProviderUsage> claude = new AtomicReference<>(
-                ProviderUsage.waiting("Claude", "로그인 세션 검색 중"));
-        AtomicReference<ProviderUsage> codex = new AtomicReference<>(
-                ProviderUsage.waiting("Codex", "세션 검색 중"));
-        AtomicReference<ProviderUsage> antigravity = new AtomicReference<>(
-                ProviderUsage.waiting("Antigravity", "앱 검색 중"));
-        AtomicReference<ProviderUsage> copilot = new AtomicReference<>(
-                ProviderUsage.waiting("Copilot", "로그인 정보 검색 중"));
+        UsagePoll claude = new UsagePoll("Claude", signedIn::readClaude);
+        UsagePoll codex = new UsagePoll("Codex", () -> {
+            ProviderUsage usage = signedIn.readCodex();
+            return usage.hasData() ? usage : codexLogs.readLatest();
+        });
+        UsagePoll antigravity = new UsagePoll("Antigravity", signedIn::readAntigravity);
+        UsagePoll copilot = new UsagePoll("Copilot", copilotReader::readLatest);
+        List<UsagePoll> localPolls = List.of(claude, codex, antigravity, copilot);
         ScheduledExecutorService poller = Executors.newScheduledThreadPool(4, runnable -> {
             Thread thread = new Thread(runnable, "local-usage-poller");
             thread.setDaemon(true);
             return thread;
         });
-        poller.scheduleWithFixedDelay(() -> {
-            ProviderUsage usage = signedIn.readCodex();
-            codex.set(usage.hasData() ? usage : codexLogs.readLatest());
-        }, 0, 120, TimeUnit.SECONDS);
-        poller.scheduleWithFixedDelay(() -> antigravity.set(signedIn.readAntigravity()),
-                0, 120, TimeUnit.SECONDS);
-        poller.scheduleWithFixedDelay(() -> claude.set(signedIn.readClaude()),
-                0, 120, TimeUnit.SECONDS);
-        poller.scheduleWithFixedDelay(() -> copilot.set(copilotReader.readLatest()),
-                0, 300, TimeUnit.SECONDS);
+        for (UsagePoll poll : localPolls) {
+            poller.scheduleWithFixedDelay(() -> poll.refresh(Runnable::run),
+                    0, poll == copilot ? 300 : 120, TimeUnit.SECONDS);
+        }
 
         BrowserUsageServer browserUsageServer = new BrowserUsageServer();
         try {
@@ -79,16 +73,21 @@ public final class App {
 
         List<UsageWidget.ProviderSource> sources = List.of(
                 new UsageWidget.ProviderSource("Claude", CLAUDE, () -> {
-                    ProviderUsage usage = claude.get();
+                    ProviderUsage usage = claude.latest();
                     return usage.hasData() ? usage : browserUsageServer.latestClaude();
                 }),
-                new UsageWidget.ProviderSource("Codex", CODEX, codex::get),
-                new UsageWidget.ProviderSource("Antigravity", ANTIGRAVITY, antigravity::get),
+                new UsageWidget.ProviderSource("Codex", CODEX, codex::latest),
+                new UsageWidget.ProviderSource("Antigravity", ANTIGRAVITY, antigravity::latest),
                 new UsageWidget.ProviderSource("Cursor", CURSOR, browserUsageServer::latestCursor),
-                new UsageWidget.ProviderSource("Copilot", COPILOT, copilot::get));
+                new UsageWidget.ProviderSource("Copilot", COPILOT, copilot::latest));
 
         SwingUtilities.invokeLater(() -> {
-            UsageWidget widget = new UsageWidget(sources);
+            UsageWidget widget = new UsageWidget(sources, () -> {
+                browserUsageServer.requestRefresh();
+                return CompletableFuture.allOf(localPolls.stream()
+                        .map(poll -> poll.refresh(poller))
+                        .toArray(CompletableFuture<?>[]::new));
+            });
             widget.setVisible(true);
             // 재실행 시 기존 창을 화면 앞으로 불러오는 동작을 연결한다.
             browserUsageServer.setActivateCallback(() -> SwingUtilities.invokeLater(() -> {

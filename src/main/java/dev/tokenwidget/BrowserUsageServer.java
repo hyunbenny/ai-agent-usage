@@ -7,8 +7,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,18 +26,24 @@ public final class BrowserUsageServer implements AutoCloseable {
     private static final Pattern MONTHLY_PERCENT = numberPattern("monthlyPercent");
     private static final Pattern MONTHLY_RESET = stringPattern("monthlyResetAt");
     private static final Pattern PLAN = stringPattern("plan");
+    private static final Pattern OBSERVED_AT = stringPattern("observedAt");
     // 로그아웃 등으로 세션이 사라졌을 때 확장이 보내는 카드 제거 신호.
     private static final Pattern CLEAR_SIGNAL =
             Pattern.compile("\\\"(?:authExpired|cleared)\\\"\\s*:\\s*true");
 
     private static final long CACHE_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000;
+    private static final int MAX_REFRESH_WATCHERS = 4;
+    private static final long REFRESH_WAIT_NANOS = TimeUnit.SECONDS.toNanos(20);
 
-    private final java.util.prefs.Preferences cachePrefs =
-            java.util.prefs.Preferences.userNodeForPackage(BrowserUsageServer.class);
+    private final Preferences cachePrefs;
     private final AtomicReference<ProviderUsage> claude;
     private final AtomicReference<ProviderUsage> cursor;
     private final int requestedPort;
     private HttpServer server;
+    private ExecutorService httpExecutor;
+    private final Object refreshSignal = new Object();
+    private final Semaphore refreshWatchers = new Semaphore(MAX_REFRESH_WATCHERS);
+    private long refreshRevision;
     private Instant startedAt = Instant.now();
     // 이미 실행 중인 위젯에 /activate 요청이 오면 창을 앞으로 불러오기 위한 콜백.
     private volatile Runnable onActivate = () -> { };
@@ -43,7 +53,12 @@ public final class BrowserUsageServer implements AutoCloseable {
     }
 
     BrowserUsageServer(int requestedPort) {
+        this(requestedPort, Preferences.userNodeForPackage(BrowserUsageServer.class));
+    }
+
+    BrowserUsageServer(int requestedPort, Preferences cachePrefs) {
         this.requestedPort = requestedPort;
+        this.cachePrefs = cachePrefs;
         // 위젯을 껐다 켜도 확장 프로그램의 다음 전송을 기다리지 않도록,
         // 마지막으로 수신한 사용량을 캐시에서 즉시 복원한다.
         this.claude = new AtomicReference<>(restoreCached("Claude", "claude"));
@@ -56,9 +71,7 @@ public final class BrowserUsageServer implements AutoCloseable {
         long age = System.currentTimeMillis() - savedAt;
         if (body != null && savedAt > 0 && age >= 0 && age < CACHE_MAX_AGE_MILLIS) {
             try {
-                ProviderUsage parsed = parse(provider, body);
-                return new ProviderUsage(provider, parsed.limits(), parsed.detail(),
-                        Instant.ofEpochMilli(savedAt), null);
+                return parse(provider, body, Instant.ofEpochMilli(savedAt));
             } catch (RuntimeException ignored) {
                 // 캐시가 손상되었으면 대기 상태로 시작한다.
             }
@@ -66,10 +79,10 @@ public final class BrowserUsageServer implements AutoCloseable {
         return ProviderUsage.waiting(provider, "확장 프로그램 연결 대기 중");
     }
 
-    private void persistCache(String key, String body) {
+    private void persistCache(String key, String body, Instant observedAt) {
         try {
             cachePrefs.put("cache." + key, body);
-            cachePrefs.putLong("cache." + key + ".at", System.currentTimeMillis());
+            cachePrefs.putLong("cache." + key + ".at", observedAt.toEpochMilli());
         } catch (RuntimeException ignored) {
             // 캐시 저장 실패는 치명적이지 않다.
         }
@@ -91,11 +104,13 @@ public final class BrowserUsageServer implements AutoCloseable {
         server.createContext("/cursor-usage", exchange -> handleUsage(exchange, "Cursor", cursor));
         server.createContext("/health", this::handleHealth);
         server.createContext("/activate", this::handleActivate);
-        server.setExecutor(Executors.newFixedThreadPool(3, runnable -> {
+        // Keep the original workers available while extensions wait for refresh requests.
+        httpExecutor = Executors.newFixedThreadPool(3 + MAX_REFRESH_WATCHERS, runnable -> {
             Thread thread = new Thread(runnable, "browser-usage-http");
             thread.setDaemon(true);
             return thread;
-        }));
+        });
+        server.setExecutor(httpExecutor);
         server.start();
     }
 
@@ -134,30 +149,70 @@ public final class BrowserUsageServer implements AutoCloseable {
         }
 
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String cacheKey = provider.toLowerCase(java.util.Locale.ROOT);
         if (CLEAR_SIGNAL.matcher(body).find()) {
-            // 세션이 사라졌다는 신호. 카드를 즉시 내리고(데이터 없음) 캐시도 지워
-            // 위젯을 재시작해도 옛 값이 되살아나지 않게 한다.
-            destination.set(ProviderUsage.waiting(provider, "로그아웃됨"));
-            clearCache(provider.toLowerCase(java.util.Locale.ROOT));
+            // 세션이 사라졌다는 신호. 카드와 캐시를 함께 지운다.
+            synchronized (destination) {
+                destination.set(ProviderUsage.waiting(provider, "로그아웃됨"));
+                clearCache(cacheKey);
+            }
             send(exchange, 200, "{\"ok\":true,\"cleared\":true}");
             return;
         }
         try {
-            destination.set(parse(provider, body));
-            persistCache(provider.toLowerCase(java.util.Locale.ROOT), body);
+            ProviderUsage usage = parse(provider, body);
+            synchronized (destination) {
+                ProviderUsage previous = destination.get();
+                if (!previous.hasData() || usage.updatedAt().isAfter(previous.updatedAt())) {
+                    destination.set(usage);
+                    persistCache(cacheKey, body, usage.updatedAt());
+                }
+            }
             send(exchange, 200, "{\"ok\":true}");
         } catch (IllegalArgumentException e) {
             send(exchange, 400, "{\"error\":\"invalid payload\"}");
         }
     }
 
-    /**
-     * startedAt은 위젯 프로세스의 (재)시작 시각이다. 확장 프로그램이 이 값의 변화를 보고
-     * 위젯이 재시작되었음을 감지해 캐시된 사용량을 즉시 재전송한다.
-     */
+    void requestRefresh() {
+        synchronized (refreshSignal) {
+            refreshRevision++;
+            refreshSignal.notifyAll();
+        }
+    }
+
     private void handleHealth(HttpExchange exchange) throws IOException {
         addCors(exchange);
-        send(exchange, 200, "{\"status\":\"up\",\"startedAt\":\"" + startedAt + "\"}");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        String query = exchange.getRequestURI().getQuery();
+        boolean watch = "GET".equals(exchange.getRequestMethod())
+                && query != null && query.startsWith("after=");
+        if (watch && !refreshWatchers.tryAcquire()) {
+            send(exchange, 503, "{\"error\":\"too many refresh watchers\"}");
+            return;
+        }
+        long revision;
+        try {
+            synchronized (refreshSignal) {
+                if (watch) {
+                    long deadline = System.nanoTime() + REFRESH_WAIT_NANOS;
+                    long remaining = REFRESH_WAIT_NANOS;
+                    while (remaining > 0 && query.equals("after=" + startedAt + "/" + refreshRevision)) {
+                        TimeUnit.NANOSECONDS.timedWait(refreshSignal, remaining);
+                        remaining = deadline - System.nanoTime();
+                    }
+                }
+                revision = refreshRevision;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            exchange.close();
+            return;
+        } finally {
+            if (watch) refreshWatchers.release();
+        }
+        send(exchange, 200, "{\"status\":\"up\",\"startedAt\":\"" + startedAt
+                + "\",\"refreshRevision\":" + revision + "}");
     }
 
     /** 다른 인스턴스가 실행을 시도할 때 기존 위젯 창을 앞으로 불러오는 콜백을 등록한다. */
@@ -180,9 +235,15 @@ public final class BrowserUsageServer implements AutoCloseable {
     }
 
     static ProviderUsage parse(String provider, String json) {
+        return parse(provider, json, Instant.now());
+    }
+
+    private static ProviderUsage parse(String provider, String json, Instant fallbackAt) {
+        Instant observedAt = parseInstant(optionalString(OBSERVED_AT, json));
+        Instant updatedAt = observedAt != null && !observedAt.isAfter(Instant.now()) ? observedAt : fallbackAt;
         Double monthly = optionalDouble(MONTHLY_PERCENT, json);
         if (monthly != null) {
-            return parseMonthly(provider, json, monthly);
+            return parseMonthly(provider, json, monthly, updatedAt);
         }
         Double session = optionalDouble(SESSION_PERCENT, json);
         Double weekly = optionalDouble(WEEKLY_PERCENT, json);
@@ -204,11 +265,11 @@ public final class BrowserUsageServer implements AutoCloseable {
                 java.util.List.of(
                         new UsageLimit("5시간", session, sessionReset),
                         new UsageLimit("주간", weekly, weeklyReset)),
-                detail.toString(), Instant.now(), null);
+                detail.toString(), updatedAt, null);
     }
 
     /** 월간 한도만 제공하는 에이전트(Cursor 등)의 페이로드. */
-    private static ProviderUsage parseMonthly(String provider, String json, double monthly) {
+    private static ProviderUsage parseMonthly(String provider, String json, double monthly, Instant updatedAt) {
         Instant monthlyReset = parseInstant(optionalString(MONTHLY_RESET, json));
         String plan = optionalString(PLAN, json);
         StringBuilder detail = new StringBuilder();
@@ -216,7 +277,7 @@ public final class BrowserUsageServer implements AutoCloseable {
         detail.append("월간 ").append(formatPercent(monthly));
         return new ProviderUsage(provider,
                 java.util.List.of(new UsageLimit("월간", monthly, monthlyReset)),
-                detail.toString(), Instant.now(), null);
+                detail.toString(), updatedAt, null);
     }
 
     private static Instant parseInstant(String value) {
@@ -271,5 +332,6 @@ public final class BrowserUsageServer implements AutoCloseable {
     @Override
     public void close() {
         if (server != null) server.stop(0);
+        if (httpExecutor != null) httpExecutor.shutdownNow();
     }
 }

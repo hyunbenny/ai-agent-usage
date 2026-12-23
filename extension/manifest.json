@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Usage Bridge",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Reads Claude and Cursor account limits through the signed-in browser session. Antigravity, Codex and Copilot are read locally by the widget.",
   "permissions": ["storage", "alarms"],
   "host_permissions": [

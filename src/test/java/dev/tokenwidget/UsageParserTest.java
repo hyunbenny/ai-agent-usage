@@ -9,6 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.awt.Font;
+import java.util.ArrayDeque;
+import java.util.UUID;
+import java.util.prefs.Preferences;
+import java.util.concurrent.TimeUnit;
 
 public final class UsageParserTest {
     public static void main(String[] args) throws Exception {
@@ -26,8 +30,15 @@ public final class UsageParserTest {
         testCopilotPayload();
         testCopilotUnlimitedPlan();
         testProviderVisibilityRules();
-        testBrowserHttpServer();
-        testCachedUsageSurvivesRestart();
+        testUsagePollSharesInFlightRead();
+        Preferences browserCache = Preferences.userNodeForPackage(UsageParserTest.class)
+                .node("test-" + UUID.randomUUID());
+        try {
+            testBrowserHttpServer(browserCache.node("http"));
+            testCachedUsageSurvivesRestart(browserCache.node("restart"));
+        } finally {
+            browserCache.removeNode();
+        }
         System.out.println("All parser tests passed.");
     }
 
@@ -255,8 +266,24 @@ public final class UsageParserTest {
         assert Math.abs(partial.primaryPercent() - 12.0) < 0.001;
     }
 
-    private static void testBrowserHttpServer() throws Exception {
-        try (BrowserUsageServer server = new BrowserUsageServer(0)) {
+    private static void testUsagePollSharesInFlightRead() {
+        ArrayDeque<Runnable> queued = new ArrayDeque<>();
+        ProviderUsage usage = BrowserUsageServer.parse("Cursor", "{\"monthlyPercent\":52}");
+        UsagePoll poll = new UsagePoll("Cursor", () -> usage);
+
+        var manual = poll.refresh(queued::add);
+        var automatic = poll.refresh(Runnable::run);
+        assert manual == automatic : "자동 조회와 수동 조회는 진행 중인 작업을 공유해야 함";
+        assert queued.size() == 1 && !manual.isDone() && !poll.latest().hasData();
+
+        queued.remove().run();
+        manual.join();
+        assert poll.latest() == usage;
+        assert poll.refresh(Runnable::run) != manual : "완료 후에는 다시 조회할 수 있어야 함";
+    }
+
+    private static void testBrowserHttpServer(Preferences browserCache) throws Exception {
+        try (BrowserUsageServer server = new BrowserUsageServer(0, browserCache)) {
             server.start();
             HttpClient client = HttpClient.newHttpClient();
             HttpRequest healthRequest = HttpRequest.newBuilder()
@@ -267,6 +294,17 @@ public final class UsageParserTest {
             assert health.statusCode() == 200;
             assert health.body().contains("\"status\":\"up\"");
             assert health.body().contains("\"startedAt\":\"") : "재시작 감지용 startedAt 누락";
+            assert health.body().contains("\"refreshRevision\":0");
+            String startedAt = health.body().split("\"startedAt\":\"", 2)[1].split("\"", 2)[0];
+            HttpRequest watchRequest = HttpRequest.newBuilder()
+                    .uri(URI.create(healthRequest.uri() + "?after=" + startedAt + "/0"))
+                    .GET().build();
+            var watcher = client.sendAsync(watchRequest, HttpResponse.BodyHandlers.ofString());
+            assert client.send(healthRequest, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+            assert !watcher.isDone() : "변경 전에는 새로고침 요청을 기다려야 함";
+            server.requestRefresh();
+            var changed = watcher.get(3, TimeUnit.SECONDS);
+            assert changed.statusCode() == 200 && changed.body().contains("\"refreshRevision\":1");
 
             String body = """
                     {"sessionPercent":18,"sessionResetAt":"2026-07-14T05:00:00Z","weeklyPercent":33,"weeklyResetAt":"2026-07-20T05:00:00Z","sourceUrl":"claude-internal-api"}
@@ -297,24 +335,34 @@ public final class UsageParserTest {
     }
 
     /** 위젯 재시작(서버 재생성) 후에도 마지막 수신 사용량이 즉시 복원되어야 한다. */
-    private static void testCachedUsageSurvivesRestart() throws Exception {
-        try (BrowserUsageServer server = new BrowserUsageServer(0)) {
+    private static void testCachedUsageSurvivesRestart(Preferences browserCache) throws Exception {
+        Instant observedAt = Instant.now().minusSeconds(120).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        try (BrowserUsageServer server = new BrowserUsageServer(0, browserCache)) {
             server.start();
             HttpClient client = HttpClient.newHttpClient();
             String body = """
-                    {"monthlyPercent":77,"monthlyResetAt":"2026-08-01T00:00:00Z","plan":"pro"}
-                    """;
+                    {"monthlyPercent":77,"monthlyResetAt":"2026-08-01T00:00:00Z","plan":"pro","observedAt":"%s"}
+                    """.formatted(observedAt);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create("http://127.0.0.1:" + server.port() + "/cursor-usage"))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
             assert client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+            assert server.latestCursor().updatedAt().equals(observedAt);
+
+            String oldBody = body.replace("\"monthlyPercent\":77", "\"monthlyPercent\":72")
+                    .replace(observedAt.toString(), observedAt.minusSeconds(60).toString());
+            HttpRequest replay = HttpRequest.newBuilder(request.uri())
+                    .POST(HttpRequest.BodyPublishers.ofString(oldBody)).build();
+            assert client.send(replay, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+            assert server.latestCursor().updatedAt().equals(observedAt) : "오래된 재전송은 갱신 시각을 바꾸지 않음";
         }
 
-        BrowserUsageServer restarted = new BrowserUsageServer(0);
+        BrowserUsageServer restarted = new BrowserUsageServer(0, browserCache);
         ProviderUsage cached = restarted.latestCursor();
         assert cached.hasData() : "재시작 직후 캐시가 복원되어야 함";
+        assert cached.updatedAt().equals(observedAt) : "재시작해도 원래 갱신 시각이 유지되어야 함";
         assert Math.abs(cached.limit("월간").percent() - 77.0) < 0.001;
     }
 }

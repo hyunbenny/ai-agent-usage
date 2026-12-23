@@ -5,6 +5,8 @@ const ALARM_NAME = "ai-usage-refresh";
 const PING_ALARM_NAME = "widget-bridge-ping";
 const REFRESH_MINUTES = 5;
 const PING_MINUTES = 0.5;
+let bridgeWatch;
+let refreshInFlight;
 
 chrome.runtime.onInstalled.addListener(() => {
   setupAlarm();
@@ -56,30 +58,48 @@ async function setupAlarm() {
   }
 }
 
-// 위젯이 꺼졌다 켜지면 /health의 startedAt이 바뀐다. 1분 주기로 확인해서
-// 재시작이 감지되면 캐시된 사용량을 즉시 재전송하고 최신값도 다시 조회한다.
-async function ensureBridgeFresh() {
-  try {
-    const response = await fetch(`${WIDGET_BASE}/health`);
-    if (!response.ok) return;
-    const health = await response.json();
-    const startedAt = health?.startedAt;
-    if (!startedAt) return;
-    const {bridgeServedStart} = await chrome.storage.local.get("bridgeServedStart");
-    if (bridgeServedStart === startedAt) return;
+function ensureBridgeFresh() {
+  bridgeWatch ??= watchBridge().finally(() => { bridgeWatch = null; });
+}
 
-    // 로그아웃 상태면 clear 신호를, 아니면 캐시된 값을 다시 보낸다.
-    await pushCachedToWidget();
-    await chrome.storage.local.set({bridgeServedStart: startedAt});
-    refreshAll();
+async function watchBridge() {
+  try {
+    let after = "";
+    while (true) {
+      const response = await fetch(WIDGET_BASE + "/health" + after, {
+        cache: "no-store", signal: AbortSignal.timeout(25000)
+      });
+      if (!response.ok) return;
+      const {startedAt, refreshRevision} = await response.json();
+      if (!startedAt) return;
+
+      const {bridgeServedStart, bridgeServedRefresh} = await chrome.storage.local.get([
+        "bridgeServedStart", "bridgeServedRefresh"
+      ]);
+      if (bridgeServedStart !== startedAt) {
+        await pushCachedToWidget();
+      }
+      if (bridgeServedStart !== startedAt || (refreshRevision ?? 0) > (bridgeServedRefresh ?? 0)) {
+        await refreshAll();
+        await chrome.storage.local.set({
+          bridgeServedStart: startedAt, bridgeServedRefresh: refreshRevision ?? 0
+        });
+      }
+
+      // Older widgets only return startedAt. Check them again at the next alarm.
+      if (!Number.isSafeInteger(refreshRevision)) return;
+      after = "?after=" + encodeURIComponent(startedAt + "/" + refreshRevision);
+    }
   } catch {
-    // 위젯이 실행 중이 아니면 다음 핑에서 다시 확인한다.
+    // 위젯이 종료되거나 연결이 끊어지면 다음 핑에서 다시 연결한다.
   }
 }
 
-async function refreshAll() {
-  const [claude, cursor] = await Promise.all([refreshClaude(), refreshCursor()]);
-  return {claude, cursor};
+function refreshAll() {
+  refreshInFlight ??= Promise.all([refreshClaude(), refreshCursor()])
+    .then(([claude, cursor]) => ({claude, cursor}))
+    .finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
 }
 
 async function refreshClaude() {
@@ -261,8 +281,6 @@ async function pushCachedToWidget() {
     await sendToWidget("/cursor-usage", state.cursorPayload);
   }
 }
-
-pushCachedToWidget();
 
 // 서비스 워커가 깨어날 때마다 파일 갱신·위젯 재시작 여부를 바로 확인한다.
 reloadIfUpdatedOnDisk();

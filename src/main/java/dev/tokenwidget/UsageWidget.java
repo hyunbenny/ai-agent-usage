@@ -9,6 +9,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.AWTException;
 import java.awt.Color;
@@ -36,12 +37,14 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.prefs.Preferences;
 
@@ -51,6 +54,8 @@ public final class UsageWidget extends JFrame {
     }
 
     private static final String UI_FONT = Font.DIALOG;
+    private static final Font ACTION_BUTTON_FONT = new Font(UI_FONT, Font.BOLD, 10);
+    private static final Font WINDOW_BUTTON_FONT = new Font(UI_FONT, Font.BOLD, 16);
     private static final Color BACKGROUND = new Color(26, 30, 41);
     private static final Color CARD = new Color(40, 46, 61);
     private static final Color BORDER = new Color(84, 96, 118);
@@ -61,8 +66,15 @@ public final class UsageWidget extends JFrame {
     private static final Color STATUS_OK = new Color(74, 222, 128);
     private static final Color STATUS_WARN = new Color(251, 191, 36);
     private static final Color STATUS_DANGER = new Color(248, 113, 113);
+    private static final ZoneId LOCAL_ZONE = ZoneId.systemDefault();
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("M/d HH:mm")
-            .withZone(ZoneId.systemDefault());
+            .withZone(LOCAL_ZONE);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
+            .withZone(LOCAL_ZONE);
+    private static final DateTimeFormatter FULL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(LOCAL_ZONE);
+    private static final String REFRESH_TEXT = "새로고침";
+    private static final String REFRESH_TOOLTIP = "연결된 에이전트 사용량 다시 조회";
 
     private static Color statusColor(double percent) {
         if (percent >= 80) return STATUS_DANGER;
@@ -71,6 +83,7 @@ public final class UsageWidget extends JFrame {
     }
 
     private final List<ProviderSource> sources;
+    private final Supplier<CompletableFuture<Void>> refreshUsage;
     private final Map<String, UsageCard> cards = new LinkedHashMap<>();
     private final Preferences preferences = Preferences.userNodeForPackage(UsageWidget.class);
     private final JPanel cardsPanel = new JPanel();
@@ -83,6 +96,7 @@ public final class UsageWidget extends JFrame {
     private MenuItem trayExitItem;
     private AgentSettingsDialog settingsDialog;
     private JButton compactToggle;
+    private JButton refreshButton;
     private boolean compact;
     private List<String> lastVisible = List.of();
     private Point dragOffset;
@@ -91,8 +105,13 @@ public final class UsageWidget extends JFrame {
     private double activeScaleY = -1;
 
     public UsageWidget(List<ProviderSource> sources) {
+        this(sources, null);
+    }
+
+    public UsageWidget(List<ProviderSource> sources, Supplier<CompletableFuture<Void>> refreshUsage) {
         super("AI Account Usage Widget");
         this.sources = List.copyOf(sources);
+        this.refreshUsage = refreshUsage;
         this.compact = preferences.getBoolean("view.compact", false);
         for (ProviderSource source : this.sources) {
             cards.put(source.name(), new UsageCard(source.name(), source.accent()));
@@ -159,12 +178,22 @@ public final class UsageWidget extends JFrame {
         title.setForeground(MUTED);
         title.setFont(new Font(UI_FONT, Font.BOLD, 12)
                 .deriveFont(java.util.Map.of(java.awt.font.TextAttribute.TRACKING, 0.12f)));
-        compactToggle = textButton(compact ? "펼치기" : "간략히", this::toggleCompact);
-        JButton hideButton = textButton("—", () -> setVisible(false));
-        JButton closeButton = textButton("×", () -> System.exit(0));
+        compactToggle = titleButton(compact ? "펼치기" : "간략히", ACTION_BUTTON_FONT, this::toggleCompact);
+        JButton hideButton = titleButton("—", WINDOW_BUTTON_FONT, () -> setVisible(false));
+        JButton closeButton = titleButton("×", WINDOW_BUTTON_FONT, () -> System.exit(0));
         titleBar.add(title);
         titleBar.add(Box.createHorizontalGlue());
-        titleBar.add(textButton("설정", this::showSettings));
+        if (refreshUsage != null) {
+            refreshButton = titleButton("조회 중…", ACTION_BUTTON_FONT, this::refreshNow);
+            Dimension busySize = refreshButton.getPreferredSize();
+            refreshButton.setText(REFRESH_TEXT);
+            Dimension readySize = refreshButton.getPreferredSize();
+            refreshButton.setPreferredSize(new Dimension(Math.max(busySize.width, readySize.width),
+                    Math.max(busySize.height, readySize.height)));
+            refreshButton.setToolTipText(REFRESH_TOOLTIP);
+            titleBar.add(refreshButton);
+        }
+        titleBar.add(titleButton("설정", ACTION_BUTTON_FONT, this::showSettings));
         titleBar.add(compactToggle);
         titleBar.add(Box.createHorizontalStrut(2));
         titleBar.add(hideButton);
@@ -189,6 +218,18 @@ public final class UsageWidget extends JFrame {
         setContentPane(root);
         rebuildCards(List.of());
         pack();
+    }
+
+    private void refreshNow() {
+        refreshButton.setEnabled(false);
+        refreshButton.setText("조회 중…");
+        refreshButton.setToolTipText(REFRESH_TOOLTIP);
+        refreshUsage.get().whenComplete((unused, failure) -> SwingUtilities.invokeLater(() -> {
+            refreshButton.setText(REFRESH_TEXT);
+            refreshButton.setEnabled(true);
+            if (failure != null) refreshButton.setToolTipText("일부 에이전트 조회에 실패했습니다");
+            refresh();
+        }));
     }
 
     private void showSettings() {
@@ -350,7 +391,7 @@ public final class UsageWidget extends JFrame {
         return bounds;
     }
 
-    private JButton textButton(String text, Runnable action) {
+    private JButton titleButton(String text, Font font, Runnable action) {
         JButton button = new JButton(text);
         button.setForeground(MUTED);
         button.setBackground(BACKGROUND);
@@ -359,7 +400,7 @@ public final class UsageWidget extends JFrame {
         button.setOpaque(false);
         button.setFocusPainted(false);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        button.setFont(new Font(UI_FONT, Font.BOLD, text.length() > 2 ? 10 : 16));
+        button.setFont(font);
         button.addActionListener(event -> action.run());
         button.addMouseListener(new MouseAdapter() {
             @Override
@@ -508,6 +549,8 @@ public final class UsageWidget extends JFrame {
         private final JLabel provider = new JLabel();
         private final JLabel detail = new JLabel(" ", SwingConstants.RIGHT);
         private final JLabel compactPercent = new JLabel(" ", SwingConstants.RIGHT);
+        private final JLabel updated = new JLabel();
+        private final JPanel updatedRow;
         private final JPanel top;
         private final JPanel rowsPanel = new JPanel();
         private final List<LimitRow> rows = new ArrayList<>();
@@ -522,10 +565,13 @@ public final class UsageWidget extends JFrame {
             setAlignmentX(LEFT_ALIGNMENT);
 
             top = row();
+            updatedRow = row();
             provider.setText(name);
             provider.setForeground(accent);
             detail.setForeground(MUTED);
             detail.setFont(new Font(UI_FONT, Font.PLAIN, 11));
+            updated.setForeground(MUTED);
+            updated.setFont(new Font(UI_FONT, Font.PLAIN, 11));
             compactPercent.setForeground(TEXT);
             compactPercent.setFont(new Font(UI_FONT, Font.BOLD, 15));
 
@@ -555,7 +601,14 @@ public final class UsageWidget extends JFrame {
 
             removeAll();
             add(top);
-            if (!compact) {
+            updatedRow.removeAll();
+            if (compact) {
+                top.add(updated, 2);
+                top.add(Box.createHorizontalStrut(12), 3);
+            } else {
+                updatedRow.add(updated);
+                add(Box.createVerticalStrut(3));
+                add(updatedRow);
                 add(rowsPanel);
             }
             setBorder(BorderFactory.createEmptyBorder(
@@ -590,6 +643,15 @@ public final class UsageWidget extends JFrame {
         void update(ProviderUsage usage) {
             detail.setForeground(MUTED);
             detail.setText(trim(usage.detail(), 46));
+            Instant updatedAt = usage.updatedAt();
+            if (updatedAt == null) {
+                updated.setText("갱신 —");
+                updated.setToolTipText(null);
+            } else {
+                boolean today = updatedAt.atZone(LOCAL_ZONE).toLocalDate().equals(LocalDate.now(LOCAL_ZONE));
+                updated.setText("갱신 " + (today ? TIME : CLOCK).format(updatedAt));
+                updated.setToolTipText("마지막 사용량 갱신 " + FULL_TIME.format(updatedAt));
+            }
             Double primary = usage.primaryPercent();
             compactPercent.setText(primary == null ? "—" : "%d%%".formatted(Math.round(primary)));
             compactPercent.setForeground(primary == null || primary < 50
