@@ -1,6 +1,6 @@
 # AI Usage Widget
 
-![Version](https://img.shields.io/badge/version-1.4.2-4c1) ![Java](https://img.shields.io/badge/Java-17%2B-orange) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
+![Version](https://img.shields.io/badge/version-1.4.3-4c1) ![Java](https://img.shields.io/badge/Java-17%2B-orange) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 
 Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**를 데스크톱에서 한눈에 보여 주는 로컬 위젯입니다. Java Swing으로 만들어졌으며, Windows 사용을 기준으로 설계되었지만 macOS·리눅스에서도 빌드·실행할 수 있습니다.
 
@@ -71,7 +71,7 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 - macOS (Apple Silicon, M1 이후): `AIUsageWidget-<버전>-arm64.dmg`
 - macOS (Intel): `AIUsageWidget-<버전>-intel.dmg`
 
-이 소스의 빌드 버전은 앱 **1.4.2**, 브라우저 확장 **0.5.4**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
+이 소스의 빌드 버전은 앱 **1.4.3**, 브라우저 확장 **0.5.4**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
 
 ## 설치 및 실행
 
@@ -209,7 +209,7 @@ token-usage-widget/
 **특정 에이전트 카드가 안 보여요.**
 사용량이 조회되지 않는 에이전트는 카드가 자동으로 숨겨집니다. 에이전트별 확인 사항은 다음과 같습니다.
 
-- **Claude**는 Claude Code 로그인을 확인합니다. CLI 응답에 한도가 없으면 Windows Claude Desktop의 **설정 → 사용량** 화면을 열어 확인할 수 있습니다.
+- **Claude**는 터미널에서 `claude auth status`로 Claude Code 로그인을 확인합니다. Claude Desktop에서 쓰는 계정을 CLI에 연결하려면 `claude auth login`을 실행합니다. CLI 조회가 성공하면 Claude Desktop을 닫아도 자동 갱신됩니다. Windows에서는 Desktop의 **설정 → 사용량** 화면으로도 조회할 수 있습니다.
 - **Codex**는 Codex CLI에 ChatGPT 계정으로 로그인하면 App Server로 조회됩니다. 로컬 세션 기록은 대체 경로입니다.
 - **Antigravity**는 `agy usage --json`을 실행할 수 있는지 확인합니다. CLI 경로를 찾지 못하면 위젯의 **설정**에서 지정할 수 있습니다.
 - **Cursor**는 [브라우저 연결](#cursor-브라우저-연결)을 확인합니다.
