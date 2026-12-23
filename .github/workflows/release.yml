@@ -48,7 +48,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest # Apple Silicon (arm64)
+          - runner: macos-15 # Apple Silicon (arm64)
             arch: arm64
           - runner: macos-15-intel # Intel (x86_64) — GitHub Actions에서 2027년 8월까지 지원
             arch: intel
