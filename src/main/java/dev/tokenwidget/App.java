@@ -37,23 +37,30 @@ public final class App {
         System.setProperty("swing.aatext", "true");
         UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
 
-        CodexUsageReader codexReader = new CodexUsageReader();
-        AntigravityUsageReader antigravityReader = new AntigravityUsageReader();
+        SignedInUsageReader signedIn = new SignedInUsageReader(AgentInstallations.forWidget());
+        CodexUsageReader codexLogs = new CodexUsageReader();
         CopilotUsageReader copilotReader = new CopilotUsageReader();
+        AtomicReference<ProviderUsage> claude = new AtomicReference<>(
+                ProviderUsage.waiting("Claude", "로그인 세션 검색 중"));
         AtomicReference<ProviderUsage> codex = new AtomicReference<>(
                 ProviderUsage.waiting("Codex", "세션 검색 중"));
         AtomicReference<ProviderUsage> antigravity = new AtomicReference<>(
                 ProviderUsage.waiting("Antigravity", "앱 검색 중"));
         AtomicReference<ProviderUsage> copilot = new AtomicReference<>(
                 ProviderUsage.waiting("Copilot", "로그인 정보 검색 중"));
-        ScheduledExecutorService poller = Executors.newScheduledThreadPool(3, runnable -> {
+        ScheduledExecutorService poller = Executors.newScheduledThreadPool(4, runnable -> {
             Thread thread = new Thread(runnable, "local-usage-poller");
             thread.setDaemon(true);
             return thread;
         });
-        poller.scheduleWithFixedDelay(() -> codex.set(codexReader.readLatest()), 0, 2, TimeUnit.SECONDS);
-        poller.scheduleWithFixedDelay(() -> antigravity.set(antigravityReader.readLatest()),
-                0, 15, TimeUnit.SECONDS);
+        poller.scheduleWithFixedDelay(() -> {
+            ProviderUsage usage = signedIn.readCodex();
+            codex.set(usage.hasData() ? usage : codexLogs.readLatest());
+        }, 0, 120, TimeUnit.SECONDS);
+        poller.scheduleWithFixedDelay(() -> antigravity.set(signedIn.readAntigravity()),
+                0, 120, TimeUnit.SECONDS);
+        poller.scheduleWithFixedDelay(() -> claude.set(signedIn.readClaude()),
+                0, 120, TimeUnit.SECONDS);
         poller.scheduleWithFixedDelay(() -> copilot.set(copilotReader.readLatest()),
                 0, 300, TimeUnit.SECONDS);
 
@@ -71,7 +78,10 @@ public final class App {
         }));
 
         List<UsageWidget.ProviderSource> sources = List.of(
-                new UsageWidget.ProviderSource("Claude", CLAUDE, browserUsageServer::latestClaude),
+                new UsageWidget.ProviderSource("Claude", CLAUDE, () -> {
+                    ProviderUsage usage = claude.get();
+                    return usage.hasData() ? usage : browserUsageServer.latestClaude();
+                }),
                 new UsageWidget.ProviderSource("Codex", CODEX, codex::get),
                 new UsageWidget.ProviderSource("Antigravity", ANTIGRAVITY, antigravity::get),
                 new UsageWidget.ProviderSource("Cursor", CURSOR, browserUsageServer::latestCursor),

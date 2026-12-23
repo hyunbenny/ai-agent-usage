@@ -23,7 +23,7 @@ if (-not (Test-Path -LiteralPath $OutputsDir)) {
     New-Item -ItemType Directory -Path $OutputsDir | Out-Null
 }
 $OutputExe = Join-Path $OutputsDir "AIUsageWidget-portable.exe"
-$AppVersion = "1.4.0"
+$AppVersion = "1.4.1"
 
 foreach ($path in @($PackageInput, $PackageOutput, $SfxStage)) {
     if (Test-Path -LiteralPath $path) {
@@ -72,10 +72,9 @@ Compress-Archive -Path (Join-Path $AppImage "*") -DestinationPath $PayloadZip -C
 
 # IExpress는 공백·한글이 포함된 경로에서 실패하는 고질적인 버그가 있으므로,
 # 모든 PC에 존재하는 ASCII 경로(C:\Users\Public)에서 패키징한 뒤 결과만 dist로 옮긴다.
-$AsciiStage = Join-Path $env:PUBLIC "AIUsageWidget-sfx"
-if (Test-Path -LiteralPath $AsciiStage) {
-    Remove-Item -LiteralPath $AsciiStage -Recurse -Force
-}
+$PublicDirectory = (Resolve-Path -LiteralPath $env:PUBLIC).ProviderPath
+$StageName = "AIUsageWidget-sfx-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+$AsciiStage = Join-Path $PublicDirectory $StageName
 New-Item -ItemType Directory -Path $AsciiStage | Out-Null
 Copy-Item -LiteralPath $PayloadZip -Destination $AsciiStage
 # launcher.cmd는 저장 방식(맥/에디터에 따라 LF가 될 수 있음)과 무관하게
@@ -142,6 +141,11 @@ if ($IExpressProcess.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $AsciiExe))
 
 # 결과물을 프로젝트의 dist 폴더로 옮기고 임시 작업 폴더를 정리한다.
 Move-Item -LiteralPath $AsciiExe -Destination $OutputExe -Force
-Remove-Item -LiteralPath $AsciiStage -Recurse -Force
+$ResolvedAsciiStage = (Resolve-Path -LiteralPath $AsciiStage).ProviderPath
+if ((Split-Path -Parent $ResolvedAsciiStage) -ne $PublicDirectory -or
+        (Split-Path -Leaf $ResolvedAsciiStage) -ne $StageName) {
+    throw "Unsafe IExpress staging directory: $ResolvedAsciiStage"
+}
+Remove-Item -LiteralPath $ResolvedAsciiStage -Recurse -Force
 
 Write-Host "Portable single EXE: $OutputExe"

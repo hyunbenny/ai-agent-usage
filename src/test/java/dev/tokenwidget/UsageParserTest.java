@@ -21,6 +21,7 @@ public final class UsageParserTest {
         testKoreanFontFallback();
         testClaudePayload();
         testAntigravityPayload();
+        testSignedInUsagePayloads();
         testCursorPayload();
         testCopilotPayload();
         testCopilotUnlimitedPlan();
@@ -28,6 +29,36 @@ public final class UsageParserTest {
         testBrowserHttpServer();
         testCachedUsageSurvivesRestart();
         System.out.println("All parser tests passed.");
+    }
+
+    private static void testSignedInUsagePayloads() {
+        ProviderUsage antigravity = SignedInUsageReader.parseAntigravity("""
+                {"status":"SUCCESS","response":"Gemini Models\\tWeekly Limit Remaining\\t98%\\t2026-12-29T08:37:11Z\\nGemini Models\\tFive Hour Limit Remaining\\t94%\\t2026-12-23T05:44:00Z\\nClaude and GPT models\\tWeekly Limit Remaining\\t100%\\t\\n"}
+                """);
+        assert antigravity.limit("주간").percent() == 2.0;
+        assert antigravity.limit("5시간").percent() == 6.0;
+        assert antigravity.limit("Claude and GPT models · 주간").resetAt() == null;
+
+        ProviderUsage codex = SignedInUsageReader.parseCodex(UsageJson.parse("""
+                {"id":1,"result":{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":10080,
+                  "resetsAt":1784505600},"secondary":null},"rateLimitsByLimitId":{"unrelated":{"primary":{
+                  "usedPercent":99,"windowDurationMins":300,"resetsAt":1784505600}}}}}
+                """));
+        assert codex.limit("주간").percent() == 12.5;
+        assert codex.limit("5시간") == null;
+
+        ProviderUsage claude = SignedInUsageReader.parseClaude(UsageJson.parse("""
+                {"type":"control_response","response":{"subtype":"success","request_id":"usage",
+                  "response":{"rate_limits_available":true,"rate_limits":{
+                    "five_hour":{"utilization":0,"resets_at":"2026-12-23T14:20:00+09:00"},
+                    "seven_day":{"utilization":51.5,"resets_at":null}}}}}
+                """));
+        assert claude.limit("5시간").percent() == 0.0;
+        assert claude.limit("5시간").resetAt().equals(Instant.parse("2026-12-23T05:20:00Z"));
+        assert claude.limit("주간").percent() == 51.5;
+        assert !SignedInUsageReader.parseClaude(UsageJson.parse("""
+                {"type":"control_response","response":{"response":{"rate_limits_available":true,"rate_limits":null}}}
+                """)).hasData();
     }
 
     /** 테스트 기준 시각. resets_at이 이 시각보다 미래인지/과거인지로 만료를 판정한다. */

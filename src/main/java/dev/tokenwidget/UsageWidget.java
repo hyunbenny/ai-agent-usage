@@ -79,7 +79,9 @@ public final class UsageWidget extends JFrame {
     private PopupMenu trayMenu;
     private MenuItem trayToggleItem;
     private MenuItem trayShowItem;
+    private MenuItem traySettingsItem;
     private MenuItem trayExitItem;
+    private AgentSettingsDialog settingsDialog;
     private JButton compactToggle;
     private boolean compact;
     private List<String> lastVisible = List.of();
@@ -162,6 +164,7 @@ public final class UsageWidget extends JFrame {
         JButton closeButton = textButton("×", () -> System.exit(0));
         titleBar.add(title);
         titleBar.add(Box.createHorizontalGlue());
+        titleBar.add(textButton("설정", this::showSettings));
         titleBar.add(compactToggle);
         titleBar.add(Box.createHorizontalStrut(2));
         titleBar.add(hideButton);
@@ -186,6 +189,23 @@ public final class UsageWidget extends JFrame {
         setContentPane(root);
         rebuildCards(List.of());
         pack();
+    }
+
+    private void showSettings() {
+        if (settingsDialog != null) {
+            settingsDialog.toFront();
+            return;
+        }
+        if (!isVisible()) {
+            setVisible(true);
+        }
+        List<String> agents = sources.stream().map(ProviderSource::name).toList();
+        settingsDialog = new AgentSettingsDialog(this, agents, preferences);
+        try {
+            settingsDialog.setVisible(true);
+        } finally {
+            settingsDialog = null;
+        }
     }
 
     private void toggleCompact() {
@@ -411,6 +431,8 @@ public final class UsageWidget extends JFrame {
         trayToggleItem.addActionListener(event -> toggleCompact());
         trayShowItem = new MenuItem("위젯 보이기/숨기기");
         trayShowItem.addActionListener(event -> setVisible(!isVisible()));
+        traySettingsItem = new MenuItem("설정");
+        traySettingsItem.addActionListener(event -> showSettings());
         trayExitItem = new MenuItem("종료");
         trayExitItem.addActionListener(event -> System.exit(0));
         rebuildTrayMenu();
@@ -428,7 +450,7 @@ public final class UsageWidget extends JFrame {
 
     /**
      * 트레이(맥 메뉴 막대) 메뉴 구성: 조회되는 에이전트의 사용량 요약(텍스트) +
-     * 간략히/펼치기 전환 + 위젯 보이기 + 종료. 그래프는 위젯 창에서 확인한다.
+     * 간략히/펼치기 전환 + 위젯 보이기 + 설정 + 종료. 그래프는 위젯 창에서 확인한다.
      */
     private void rebuildTrayMenu() {
         if (trayMenu == null) return;
@@ -446,6 +468,7 @@ public final class UsageWidget extends JFrame {
         trayMenu.addSeparator();
         trayMenu.add(trayToggleItem);
         trayMenu.add(trayShowItem);
+        trayMenu.add(traySettingsItem);
         trayMenu.addSeparator();
         trayMenu.add(trayExitItem);
     }

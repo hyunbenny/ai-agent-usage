@@ -5,9 +5,12 @@ public final class Diagnostics {
     }
 
     public static void main(String[] args) {
-        print(new CodexUsageReader().readLatest());
-        print(new AntigravityUsageReader().readLatest());
-        print(new CopilotUsageReader().readLatest());
+        SignedInUsageReader signedIn = new SignedInUsageReader(AgentInstallations.forWidget());
+        java.util.List<String> agents = java.util.Arrays.asList(args);
+        if (agents.isEmpty() || agents.contains("Codex")) print(signedIn.readCodex());
+        if (agents.isEmpty() || agents.contains("Antigravity")) print(signedIn.readAntigravity());
+        if (agents.isEmpty() || agents.contains("Claude")) print(signedIn.readClaude());
+        if (agents.isEmpty() || agents.contains("Copilot")) print(new CopilotUsageReader().readLatest());
     }
 
     private static void print(ProviderUsage usage) {
