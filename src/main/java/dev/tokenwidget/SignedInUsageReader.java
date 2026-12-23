@@ -56,7 +56,7 @@ final class SignedInUsageReader {
         ProviderUsage cli = readCommand("Claude", command -> AgentProcess.run(command, List.of(
                 "--print", "--input-format", "stream-json", "--output-format", "stream-json",
                 "--verbose", "--no-session-persistence", "--setting-sources", "",
-                "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"), TIMEOUT,
+                "--strict-mcp-config"), TIMEOUT,
                 (output, input) -> {
                     AgentProcess.send(input, CLAUDE_INIT);
                     readResponse(output, message -> claudeResponseIs(message, "init"));
