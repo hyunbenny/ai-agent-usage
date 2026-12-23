@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $ProjectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path))
 . (Join-Path $ProjectRoot "java-toolchain.ps1")
@@ -82,7 +82,9 @@ Copy-Item -LiteralPath $PayloadZip -Destination $AsciiStage
 $LauncherText = Get-Content -LiteralPath (Join-Path $ProjectRoot "packaging\launcher.cmd") -Raw
 $LauncherText = ($LauncherText -replace "`r`n", "`n") -replace "`n", "`r`n"
 [System.IO.File]::WriteAllText((Join-Path $AsciiStage "launcher.cmd"), $LauncherText, [System.Text.Encoding]::ASCII)
-[System.IO.File]::WriteAllText((Join-Path $AsciiStage "version.txt"), $AppVersion, [System.Text.Encoding]::ASCII)
+$JarHash = (Get-FileHash -LiteralPath $JarPath -Algorithm SHA256).Hash
+[System.IO.File]::WriteAllLines((Join-Path $AsciiStage "version.txt"),
+    [string[]]@($AppVersion, $JarHash), [System.Text.Encoding]::ASCII)
 
 $SfxStage = $AsciiStage
 $AsciiExe = Join-Path $AsciiStage "AIUsageWidget-portable.exe"
