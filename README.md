@@ -1,6 +1,6 @@
 # AI Usage Widget
 
-![Version](https://img.shields.io/badge/version-1.4.1-4c1) ![Java](https://img.shields.io/badge/Java-17%2B-orange) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
+![Version](https://img.shields.io/badge/version-1.4.2-4c1) ![Java](https://img.shields.io/badge/Java-17%2B-orange) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 
 Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**를 데스크톱에서 한눈에 보여 주는 로컬 위젯입니다. Java Swing으로 만들어졌으며, Windows 사용을 기준으로 설계되었지만 macOS·리눅스에서도 빌드·실행할 수 있습니다.
 
@@ -71,7 +71,7 @@ Claude, Codex, Antigravity, Cursor, GitHub Copilot의 **계정 사용 한도**�
 - macOS (Apple Silicon, M1 이후): `AIUsageWidget-<버전>-arm64.dmg`
 - macOS (Intel): `AIUsageWidget-<버전>-intel.dmg`
 
-이 소스의 빌드 버전은 앱 **1.4.1**, 브라우저 확장 **0.5.4**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
+이 소스의 빌드 버전은 앱 **1.4.2**, 브라우저 확장 **0.5.4**입니다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)와 [배포 파일 만들기](#배포-파일-만들기)를 참고합니다.
 
 ## 설치 및 실행
 
@@ -83,7 +83,7 @@ Codex·Antigravity·Claude의 로컬 조회는 설치된 에이전트의 기존 
 
 처음 실행하면 `%LOCALAPPDATA%\AIUsageWidget`에 필요한 파일을 풀고 위젯을 실행하며, 바탕화면에 **AI Usage Widget** 바로가기를 만들어 줍니다. 이후에는 바로가기나 포터블 EXE 어느 쪽으로 실행해도 같은 위치의 파일을 재사용합니다.
 
-이전 버전에서 업데이트할 때는 위젯의 `×`로 종료한 뒤 새 포터블 EXE를 실행합니다. 런처는 버전이 바뀌면 설치 폴더의 앱을 갱신합니다.
+이전 버전에서 업데이트할 때는 위젯의 `×`로 종료한 뒤 새 포터블 EXE를 실행합니다. 런처는 버전이나 위젯 파일이 달라지면 설치 폴더의 앱을 갱신합니다.
 
 ### macOS — DMG
 
